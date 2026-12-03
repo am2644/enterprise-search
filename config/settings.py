@@ -123,3 +123,9 @@ SPECTACULAR_SETTINGS = {
 
 # Embeddings: width of the pgvector column. Changing it requires a new migration.
 EMBEDDING_DIMENSIONS = env.int("EMBEDDING_DIMENSIONS", default=1536)
+
+# OpenAI-compatible embedding provider.
+# Falls back to the AVALAI_* values so a gateway-only setup needs no duplicate keys.
+OPENAI_API_KEY = env("OPENAI_API_KEY", default=env("AVALAI_API_KEY", default=""))
+OPENAI_BASE_URL = env("OPENAI_BASE_URL", default=env("AVALAI_API_URL", default="")) or None
+OPENAI_EMBEDDING_MODEL = env("OPENAI_EMBEDDING_MODEL", default="text-embedding-3-small")

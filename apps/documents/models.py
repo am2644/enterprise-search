@@ -16,6 +16,7 @@ class Document(models.Model):
         JIRA = "jira", "Jira"
         LINEAR = "linear", "Linear"
         SLACK = "slack", "Slack"
+        OTHER = "other", "Other"
 
     class IngestionStatus(models.TextChoices):
         PENDING = "pending", "Pending"
