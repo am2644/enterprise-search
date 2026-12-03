@@ -122,6 +122,19 @@ def test_invalid_parameters_raise_value_error(kwargs):
         chunk_text("some text to chunk", **kwargs)
 
 
+@pytest.mark.parametrize("strategy", ["fixed", "recursive"])
+def test_special_token_literals_are_encoded_as_plain_text(strategy):
+    text = "before <|endoftext|> after " + "word " * 100
+
+    chunks = chunk_text(text, strategy=strategy, chunk_size=50, chunk_overlap=0)
+
+    assert chunks
+    assert "<|endoftext|>" in chunks[0].content
+    for chunk in chunks:
+        expected = len(ENC.encode(chunk.content, disallowed_special=()))
+        assert chunk.token_count == expected
+
+
 def test_prefix_larger_than_chunk_size_raises():
     with pytest.raises(ValueError):
         chunk_text(

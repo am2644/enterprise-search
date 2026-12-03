@@ -202,6 +202,28 @@ def test_rerun_updates_in_place(corpus, fake_embedding_provider):
     assert slack.chunks.exists()
 
 
+def test_skip_completed_resumes_incomplete_documents(corpus, fake_embedding_provider):
+    run_command(corpus)
+    assert len(fake_embedding_provider.calls) == 5
+    Document.objects.filter(external_id="dsid_jira_sup1").update(
+        ingestion_status=Document.IngestionStatus.FAILED
+    )
+    fake_embedding_provider.calls.clear()
+
+    output, _ = run_command(corpus, skip_completed=True)
+
+    assert Document.objects.count() == 5
+    assert len(fake_embedding_provider.calls) == 1
+    assert "already completed 4" in output
+    jira = Document.objects.get(external_id="dsid_jira_sup1")
+    assert jira.ingestion_status == Document.IngestionStatus.COMPLETED
+
+    fake_embedding_provider.calls.clear()
+    output, _ = run_command(corpus, skip_completed=True)
+    assert fake_embedding_provider.calls == []
+    assert "already completed 5" in output
+
+
 def test_enqueues_tasks_without_sync(corpus, monkeypatch):
     calls = []
 

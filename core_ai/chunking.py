@@ -28,6 +28,12 @@ def _encoding() -> tiktoken.Encoding:
     return tiktoken.get_encoding(ENCODING_NAME)
 
 
+def _encode(encoding: tiktoken.Encoding, text: str) -> list[int]:
+    # Corpus text can contain tokenizer special-token literals (e.g.
+    # "<|endoftext|>"); encode them as ordinary text instead of raising.
+    return encoding.encode(text, disallowed_special=())
+
+
 def chunk_text(
     text: str,
     strategy: str = "recursive",
@@ -59,7 +65,7 @@ def chunk_text(
 
     encoding = _encoding()
     prefix = context_prefix or ""
-    prefix_tokens = len(encoding.encode(prefix)) if prefix else 0
+    prefix_tokens = len(_encode(encoding, prefix)) if prefix else 0
     body_budget = chunk_size - prefix_tokens
     if body_budget <= 0:
         raise ValueError("context_prefix consumes the entire chunk_size budget")
@@ -79,7 +85,7 @@ def chunk_text(
             ChunkResult(
                 chunk_index=len(chunks),
                 content=content,
-                token_count=len(encoding.encode(content)),
+                token_count=len(_encode(encoding, content)),
             )
         )
     return chunks
@@ -91,7 +97,7 @@ def _fixed_spans(
     chunk_size: int,
     chunk_overlap: int,
 ) -> list[list[int]]:
-    tokens = encoding.encode(text)
+    tokens = _encode(encoding, text)
     if not tokens:
         return []
     step = chunk_size - chunk_overlap
@@ -113,14 +119,14 @@ def _recursive_spans(
     spans: list[list[int]] = []
     current: list[int] = []
     for piece in pieces:
-        piece_tokens = encoding.encode(piece)
+        piece_tokens = _encode(encoding, piece)
         if not piece_tokens:
             continue
         if current and len(current) + len(piece_tokens) > chunk_size:
             # Re-encode the decoded body so the overlap boundary is defined by
             # the text that is actually stored, not the pre-decode token slice.
-            finalized = encoding.encode(
-                _decode_within_budget(encoding, current, chunk_size)
+            finalized = _encode(
+                encoding, _decode_within_budget(encoding, current, chunk_size)
             )
             spans.append(finalized)
             if chunk_overlap:
@@ -143,10 +149,10 @@ def _split_pieces(
     separators: tuple[str, ...],
 ) -> list[str]:
     """Recursively split ``text`` into pieces of at most ``chunk_size`` tokens."""
-    if len(encoding.encode(text)) <= chunk_size:
+    if len(_encode(encoding, text)) <= chunk_size:
         return [text]
     if not separators:
-        tokens = encoding.encode(text)
+        tokens = _encode(encoding, text)
         return [
             encoding.decode(tokens[i : i + chunk_size])
             for i in range(0, len(tokens), chunk_size)
@@ -159,7 +165,7 @@ def _split_pieces(
     for part in parts:
         if not part.strip():
             continue
-        if len(encoding.encode(part)) <= chunk_size:
+        if len(_encode(encoding, part)) <= chunk_size:
             pieces.append(part)
         else:
             pieces.extend(_split_pieces(encoding, part, chunk_size, remaining))
@@ -179,7 +185,7 @@ def _decode_within_budget(
     budget: int,
 ) -> str:
     body = encoding.decode(tokens).strip()
-    while body and len(encoding.encode(body)) > budget:
+    while body and len(_encode(encoding, body)) > budget:
         tokens = tokens[:-1]
         body = encoding.decode(tokens).strip()
     return body

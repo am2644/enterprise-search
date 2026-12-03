@@ -147,6 +147,14 @@ class Command(BaseCommand):
             action="store_true",
             help="Run ingestion synchronously instead of enqueueing Celery tasks.",
         )
+        parser.add_argument(
+            "--skip-completed",
+            action="store_true",
+            help=(
+                "Resume mode: skip documents already marked completed. "
+                "Completed documents are not refreshed."
+            ),
+        )
 
     def handle(self, *args, **options):
         corpus_path = Path(options["path"])
@@ -164,14 +172,28 @@ class Command(BaseCommand):
             raise CommandError("--limit must be non-negative")
         strategy = options["strategy"]
         sync = options["sync"]
+        skip_completed = options["skip_completed"]
+        completed_keys: set[tuple[str, str]] = set()
+        if skip_completed:
+            completed_keys = set(
+                Document.objects.filter(
+                    ingestion_status=Document.IngestionStatus.COMPLETED
+                ).values_list("source_type", "external_id")
+            )
 
-        created = updated = skipped = enqueued = completed = failed = 0
+        created = updated = skipped = already_completed = 0
+        enqueued = completed = failed = 0
         for document_data, error in iter_corpus_documents(corpus_path):
             if limit is not None and created + updated >= limit:
                 break
             if error:
                 skipped += 1
                 self.stderr.write(f"Skipped {error}")
+                continue
+
+            key = (document_data["source_type"], document_data["external_id"])
+            if key in completed_keys:
+                already_completed += 1
                 continue
 
             document, was_created = Document.objects.update_or_create(
@@ -207,7 +229,10 @@ class Command(BaseCommand):
             outcome = f"completed {completed}, failed {failed}"
         else:
             outcome = f"enqueued {enqueued}"
+        already = (
+            f"; already completed {already_completed}" if skip_completed else ""
+        )
         self.stdout.write(
             f"Loaded {total} documents (created {created}, updated {updated}); "
-            f"skipped {skipped}; {outcome}"
+            f"skipped {skipped}{already}; {outcome}"
         )
