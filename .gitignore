@@ -38,3 +38,7 @@ celerybeat-schedule*
 # Benchmark corpus (large; provision separately)
 EnterpriseRAG-Bench-main/
 *.zip
+
+# Benchmark outputs: JSON is regenerated per run; benchmark.md is tracked so
+# README can link the latest summary table.
+eval_results/benchmark.json

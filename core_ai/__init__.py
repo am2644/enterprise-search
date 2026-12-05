@@ -1,1 +1,1 @@
-"""Core AI pipeline (chunking, embeddings, LLM generation) — implemented in a later phase."""
+"""Core AI pipeline: chunking, embeddings, reranking, prompts, and LLM generation."""

@@ -142,3 +142,11 @@ RERANK_TIMEOUT_SECONDS = env.float("RERANK_TIMEOUT_SECONDS", default=10.0)
 
 # Reciprocal Rank Fusion constant used by the hybrid retrieval strategy.
 RRF_K = env.int("RRF_K", default=60)
+
+# LLM generation: DeepSeek exposes an OpenAI-compatible chat completions API.
+DEEPSEEK_API_KEY = env("DEEPSEEK_API_KEY", default="")
+DEEPSEEK_BASE_URL = env("DEEPSEEK_BASE_URL", default="https://api.deepseek.com")
+DEEPSEEK_MODEL = env("DEEPSEEK_MODEL", default="deepseek-v4-flash")
+LLM_TEMPERATURE = env.float("LLM_TEMPERATURE", default=0.1)
+LLM_MAX_TOKENS = env.int("LLM_MAX_TOKENS", default=1024)
+LLM_TIMEOUT_SECONDS = env.float("LLM_TIMEOUT_SECONDS", default=30.0)

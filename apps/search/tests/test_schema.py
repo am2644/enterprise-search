@@ -11,6 +11,7 @@ def test_openapi_schema_is_served(client):
     assert b"openapi" in response.content
     assert b"/api/health/" in response.content
     assert b"/api/search/" in response.content
+    assert b"/api/ask/" in response.content
 
 
 def test_swagger_docs_page_is_served(client):

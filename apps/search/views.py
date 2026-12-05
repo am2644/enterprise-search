@@ -8,10 +8,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.search.serializers import (
+    AskRequestSerializer,
+    AskResponseSerializer,
+    ErrorResponseSerializer,
     SearchRequestSerializer,
     SearchResponseSerializer,
 )
-from apps.search.services import search
+from apps.search.services import answer_question, search
+from core_ai.llm import LLMProviderError, LLMTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -96,3 +100,65 @@ class SearchView(APIView):
             "results": result.results,
         }
         return Response(SearchResponseSerializer(payload).data)
+
+
+class AskView(APIView):
+    """Grounded RAG answers with numbered citations over ingested documents."""
+
+    authentication_classes = []
+    permission_classes = []
+
+    @extend_schema(
+        tags=["ask"],
+        request=AskRequestSerializer,
+        responses={
+            200: AskResponseSerializer,
+            502: ErrorResponseSerializer,
+            503: ErrorResponseSerializer,
+        },
+    )
+    def post(self, request):
+        request_serializer = AskRequestSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        params = request_serializer.validated_data
+
+        try:
+            result = answer_question(
+                query=params["query"],
+                strategy=params["strategy"],
+                top_k=params["top_k"],
+                source_types=params.get("source_types"),
+            )
+        except LLMTimeoutError as exc:
+            logger.warning("Ask request timed out in LLM provider: %s", exc)
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except LLMProviderError as exc:
+            logger.error("Ask request failed in LLM provider: %s", exc)
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        payload = {
+            "query": result.query,
+            "answer": result.answer,
+            "strategy": result.strategy,
+            "model": result.model,
+            "fallback_used": result.fallback_used,
+            "citations": result.citations,
+            "sources": result.sources,
+            "usage": {
+                "prompt_tokens": result.prompt_tokens,
+                "completion_tokens": result.completion_tokens,
+                "total_tokens": result.total_tokens,
+            },
+            "latency_ms": {
+                "retrieval": result.retrieval_latency_ms,
+                "llm": result.llm_latency_ms,
+                "total": result.total_latency_ms,
+            },
+        }
+        return Response(AskResponseSerializer(payload).data)

@@ -26,6 +26,12 @@ from pgvector.django import CosineDistance
 from apps.documents.models import Document, DocumentChunk
 from apps.search.models import SearchLog
 from core_ai.embeddings import BaseEmbeddingProvider, get_embedding_provider
+from core_ai.llm import BaseLLMProvider, get_llm_provider
+from core_ai.prompts import (
+    PromptContextChunk,
+    build_rag_messages,
+    extract_citation_indices,
+)
 from core_ai.reranker import (
     BaseReranker,
     RerankerHTTPError,
@@ -54,6 +60,11 @@ MAX_TOP_K = 50
 CANDIDATE_MULTIPLIER = 4
 MIN_CANDIDATE_LIMIT = 20
 DEFAULT_RERANK_CANDIDATES = 20
+
+NO_CONTEXT_ANSWER = (
+    "No relevant documents were found in the indexed corpus, so there is "
+    "not enough context to answer this question."
+)
 
 # PostgreSQL ts_rank returns float4 epsilon (~1e-20) instead of exact 0 for
 # multi-term queries with no matching lexemes, so "rank > 0" alone would leak
@@ -88,6 +99,34 @@ class RetrievalResult:
     results: list[RetrievedChunk]
     latency_ms: int
     fallback_used: bool = False
+
+
+@dataclass(frozen=True)
+class Citation:
+    citation_index: int
+    chunk_id: int
+    document_id: int
+    external_id: str
+    source_type: str
+    title: str
+    score: float
+
+
+@dataclass(frozen=True)
+class AskResult:
+    query: str
+    answer: str
+    strategy: str
+    model: str
+    fallback_used: bool
+    citations: list[Citation]
+    sources: list[RetrievedChunk]
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    retrieval_latency_ms: int
+    llm_latency_ms: int
+    total_latency_ms: int
 
 
 def _elapsed_ms(start: float) -> int:
@@ -414,4 +453,127 @@ def search(
         results=results,
         latency_ms=latency_ms,
         fallback_used=fallback_used,
+    )
+
+
+def _default_llm_provider() -> BaseLLMProvider:
+    return get_llm_provider(
+        api_key=settings.DEEPSEEK_API_KEY,
+        base_url=settings.DEEPSEEK_BASE_URL,
+        model=settings.DEEPSEEK_MODEL,
+        temperature=settings.LLM_TEMPERATURE,
+        max_tokens=settings.LLM_MAX_TOKENS,
+        timeout=settings.LLM_TIMEOUT_SECONDS,
+    )
+
+
+def answer_question(
+    query: str,
+    strategy: str = DEFAULT_STRATEGY,
+    top_k: int = DEFAULT_TOP_K,
+    source_types: list[str] | None = None,
+    *,
+    embedding_provider: BaseEmbeddingProvider | None = None,
+    reranker: BaseReranker | None = None,
+    llm_provider: BaseLLMProvider | None = None,
+) -> AskResult:
+    """Retrieve context, generate a grounded answer, and map citations.
+
+    If retrieval returns no chunks the LLM is not called; a grounded
+    no-context answer is returned with empty citations and zero usage.
+    """
+    start = time.perf_counter()
+    retrieval = search(
+        query=query,
+        strategy=strategy,
+        top_k=top_k,
+        source_types=source_types,
+        embedding_provider=embedding_provider,
+        reranker=reranker,
+    )
+
+    if not retrieval.results:
+        total_latency_ms = _elapsed_ms(start)
+        logger.info(
+            "ask: no retrieval results (strategy=%s, retrieval_ms=%d)",
+            retrieval.strategy,
+            retrieval.latency_ms,
+        )
+        return AskResult(
+            query=retrieval.query,
+            answer=NO_CONTEXT_ANSWER,
+            strategy=retrieval.strategy,
+            model=settings.DEEPSEEK_MODEL,
+            fallback_used=retrieval.fallback_used,
+            citations=[],
+            sources=[],
+            prompt_tokens=0,
+            completion_tokens=0,
+            total_tokens=0,
+            retrieval_latency_ms=retrieval.latency_ms,
+            llm_latency_ms=0,
+            total_latency_ms=total_latency_ms,
+        )
+
+    prompt_chunks = [
+        PromptContextChunk(
+            index=rank,
+            source_type=hit.source_type,
+            title=hit.title,
+            content=hit.content,
+        )
+        for rank, hit in enumerate(retrieval.results, start=1)
+    ]
+    messages = build_rag_messages(retrieval.query, prompt_chunks)
+    provider = llm_provider or _default_llm_provider()
+    llm_response = provider.generate(messages)
+
+    citations = []
+    for index in extract_citation_indices(
+        llm_response.content, len(retrieval.results)
+    ):
+        hit = retrieval.results[index - 1]
+        citations.append(
+            Citation(
+                citation_index=index,
+                chunk_id=hit.chunk_id,
+                document_id=hit.document_id,
+                external_id=hit.external_id,
+                source_type=hit.source_type,
+                title=hit.title,
+                score=hit.score,
+            )
+        )
+
+    llm_latency_ms = max(0, round(llm_response.latency_ms))
+    total_latency_ms = _elapsed_ms(start)
+    logger.info(
+        "ask: strategy=%s sources=%d citations=%d prompt_tokens=%d "
+        "completion_tokens=%d total_tokens=%d retrieval_ms=%d "
+        "llm_ms=%d total_ms=%d",
+        retrieval.strategy,
+        len(retrieval.results),
+        len(citations),
+        llm_response.prompt_tokens,
+        llm_response.completion_tokens,
+        llm_response.total_tokens,
+        retrieval.latency_ms,
+        llm_latency_ms,
+        total_latency_ms,
+    )
+
+    return AskResult(
+        query=retrieval.query,
+        answer=llm_response.content,
+        strategy=retrieval.strategy,
+        model=llm_response.model,
+        fallback_used=retrieval.fallback_used,
+        citations=citations,
+        sources=retrieval.results,
+        prompt_tokens=llm_response.prompt_tokens,
+        completion_tokens=llm_response.completion_tokens,
+        total_tokens=llm_response.total_tokens,
+        retrieval_latency_ms=retrieval.latency_ms,
+        llm_latency_ms=llm_latency_ms,
+        total_latency_ms=total_latency_ms,
     )
