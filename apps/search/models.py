@@ -4,6 +4,7 @@ from django.db import models
 class SearchLog(models.Model):
     class Status(models.TextChoices):
         SUCCESS = "success", "Success"
+        DEGRADED = "degraded", "Degraded"
         ERROR = "error", "Error"
 
     query = models.TextField()

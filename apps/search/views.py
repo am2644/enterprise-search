@@ -7,6 +7,12 @@ from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.search.serializers import (
+    SearchRequestSerializer,
+    SearchResponseSerializer,
+)
+from apps.search.services import search
+
 logger = logging.getLogger(__name__)
 
 
@@ -57,3 +63,36 @@ class HealthCheckView(APIView):
         except Exception:
             logger.exception("Health check failed: Redis cache unavailable")
             return "error"
+
+
+class SearchView(APIView):
+    """Hybrid search over ingested documents."""
+
+    authentication_classes = []
+    permission_classes = []
+
+    @extend_schema(
+        tags=["search"],
+        request=SearchRequestSerializer,
+        responses={200: SearchResponseSerializer},
+    )
+    def post(self, request):
+        request_serializer = SearchRequestSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+        params = request_serializer.validated_data
+
+        result = search(
+            query=params["query"],
+            strategy=params["strategy"],
+            top_k=params["top_k"],
+            source_types=params.get("source_types"),
+        )
+        payload = {
+            "query": result.query,
+            "strategy": result.strategy,
+            "latency_ms": result.latency_ms,
+            "fallback_used": result.fallback_used,
+            "total_results": len(result.results),
+            "results": result.results,
+        }
+        return Response(SearchResponseSerializer(payload).data)

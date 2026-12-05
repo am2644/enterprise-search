@@ -10,6 +10,7 @@ django-environ>=0.11,<1.0
 # AI pipeline
 openai>=1.40,<4.0
 tiktoken>=0.7,<1.0
+httpx>=0.27,<1.0
 
 # Tests
 pytest>=8.2,<9.0

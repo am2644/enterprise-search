@@ -129,3 +129,16 @@ EMBEDDING_DIMENSIONS = env.int("EMBEDDING_DIMENSIONS", default=1536)
 OPENAI_API_KEY = env("OPENAI_API_KEY", default=env("AVALAI_API_KEY", default=""))
 OPENAI_BASE_URL = env("OPENAI_BASE_URL", default=env("AVALAI_API_URL", default="")) or None
 OPENAI_EMBEDDING_MODEL = env("OPENAI_EMBEDDING_MODEL", default="text-embedding-3-small")
+
+# Reranking: Cohere-compatible endpoint (AvalAI by default).
+# Auth reuses the OPENAI_API_KEY -> AVALAI_API_KEY fallback chain above.
+RERANK_API_KEY = env("RERANK_API_KEY", default="") or OPENAI_API_KEY
+RERANK_BASE_URL = env(
+    "RERANK_BASE_URL",
+    default=env("AVALAI_API_URL", default="https://api.avalai.ir/v1"),
+)
+RERANK_MODEL = env("RERANK_MODEL", default="cohere-rerank-v4.0-fast")
+RERANK_TIMEOUT_SECONDS = env.float("RERANK_TIMEOUT_SECONDS", default=10.0)
+
+# Reciprocal Rank Fusion constant used by the hybrid retrieval strategy.
+RRF_K = env.int("RRF_K", default=60)
